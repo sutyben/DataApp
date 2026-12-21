@@ -608,6 +608,35 @@ public static class DatasetExporter
 
     // ---------------------------------------------------------------- 元数据
 
+    /// <summary>YAML 标量：普通路径/类别名原样输出（如 C:\data\ds、sc），含 YAML 特殊字符时用单引号包裹</summary>
+    private static string YamlScalar(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "''";
+
+        bool plain = true;
+        if (char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1])) plain = false;
+        else if ("-?:,[]{}#&*!|>'\"%@`".IndexOf(s[0]) >= 0) plain = false;
+        else
+        {
+            for (int i = 0; i < s.Length && plain; i++)
+            {
+                char c = s[i];
+                if (c == '\n' || c == '\r' || c == '\t' || char.IsControl(c)) plain = false;
+                else if (c == '#' && i > 0 && s[i - 1] == ' ') plain = false;
+                else if (c == ':' && i + 1 < s.Length && s[i + 1] == ' ') plain = false;
+            }
+            if (plain && (s.EndsWith(":") || s.Contains("  "))) plain = false;
+            if (plain)
+            {
+                var low = s.ToLowerInvariant();
+                if (low == "null" || low == "~" || low == "true" || low == "false" ||
+                    low == "yes" || low == "no" || low == "on" || low == "off" || double.TryParse(s, out _))
+                    plain = false;
+            }
+        }
+        return plain ? s : "'" + s.Replace("'", "''") + "'";
+    }
+
     private static void WriteMetadata(string outDir, ScanResult scan, AugmentOptions opt, YoloTaskType task,
         RunReport report, ClassBook book)
     {
@@ -617,11 +646,17 @@ public static class DatasetExporter
         File.WriteAllText(Path.Combine(outDir, "classes.txt"), cls.ToString(), new UTF8Encoding(false));
 
         // data.yaml
+        // path 写导出目录的绝对路径（Windows 反斜杠），Ultralytics / YOLO 训练时可直接读取
+        string root = outDir;
+        if (root.Length > 3) root = root.TrimEnd('\\', '/');
+
         var yaml = new StringBuilder();
-        yaml.AppendLine("# 由 DataAdd 数据集增生工具生成");
-        yaml.AppendLine("path: .");
-        yaml.AppendLine("train: images/train");
-        yaml.AppendLine("val: images/val");
+        yaml.AppendLine("# 由 DataApp 数据集增生工具生成");
+        yaml.AppendLine($"path: {YamlScalar(root)}");
+        yaml.AppendLine(@"train: images\train");
+        yaml.AppendLine(@"val: images\val");
+        yaml.AppendLine("test:  # test images (optional)");
+        yaml.AppendLine("# Classes");
         yaml.AppendLine($"nc: {book.Count}");
         if (book.Count == 0)
         {
@@ -629,19 +664,15 @@ public static class DatasetExporter
         }
         else
         {
-            yaml.Append("names: [");
+            yaml.AppendLine("names:");
             for (int i = 0; i < book.Count; i++)
-            {
-                if (i > 0) yaml.Append(", ");
-                yaml.Append('\'').Append(book.Names[i].Replace("'", "''")).Append('\'');
-            }
-            yaml.AppendLine("]");
+                yaml.AppendLine($"  {i}: {YamlScalar(book.Names[i])}");
         }
         File.WriteAllText(Path.Combine(outDir, "data.yaml"), yaml.ToString(), new UTF8Encoding(false));
 
         // 增生报告.txt
         var sb = new StringBuilder();
-        sb.AppendLine("==================== DataAdd 数据集增生报告 ====================");
+        sb.AppendLine("==================== DataApp 数据集增生报告 ====================");
         sb.AppendLine($"生成时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine($"数据源：{scan.SourceDir}");
         sb.AppendLine($"导出目录：{outDir}");
